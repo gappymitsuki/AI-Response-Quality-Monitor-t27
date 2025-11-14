@@ -1,0 +1,21 @@
+{
+  "name": "gappy-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gappy AI-powered gap-time platform monorepo",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "db:generate": "pnpm --filter @gappy/db prisma generate",
+    "db:push": "pnpm --filter @gappy/db prisma db push",
+    "db:migrate": "pnpm --filter @gappy/db prisma migrate dev"
+  },
+  "devDependencies": {
+    "turbo": "^1.11.0",
+    "typescript": "^5.3.3"
+  }
+}

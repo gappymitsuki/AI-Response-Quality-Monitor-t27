@@ -1,0 +1,112 @@
+// Gappy AI Response Quality Monitor v1 Schema
+// AI応答品質モニタリングシステム用のデータベーススキーマ
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// AI Response Log - すべてのAI応答を記録
+// Logs every AI response with metadata, content, and quality signals
+model AiResponseLog {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // High-level context - コンテキスト情報
+  sessionKey  String? // optional client/session id - クライアントセッションID
+  userId      String? // mostly null (no auth yet) - ユーザーID（認証前は多くの場合null）
+  surface     String // "chat_entry", "quiz_result", "partner_widget", etc. - 画面/機能種別
+  requestType String // "GAPTIME_RECOMMEND", "QNA", "B2B_EXPLAINER", etc. - リクエスト種別
+  locale      String? // "en", "ja", "zh", etc. - 言語ロケール
+  partnerId   String? // if request is under a hotel/DMO partner context - パートナーコンテキスト
+
+  // AI tech metadata - AI技術メタデータ
+  modelName      String? // "gpt-4.1-mini", etc. - AIモデル名
+  promptVersion  String? // "v1", "v2b", etc. - プロンプトバージョン
+  experimentKey  String? // AiExperimentConfig.slug - 実験キー
+  variantKey     String? // "A", "B", "control", etc. - バリアント識別子
+
+  // Content (store safely) - コンテンツ（安全に保存）
+  userQuestion     String? // truncated text, max ~500 chars - ユーザー質問（切り詰め版）
+  aiResponse       String? // truncated text, max ~2000 chars - AI応答（切り詰め版）
+  userQuestionHash String? // hash for privacy - プライバシー保護用ハッシュ
+  aiResponseHash   String? // hash for privacy - プライバシー保護用ハッシュ
+
+  // Metrics from provider (if available) - プロバイダーからのメトリクス
+  promptTokens     Int? // number of tokens in prompt - プロンプトトークン数
+  completionTokens Int? // number of tokens in completion - 完了トークン数
+  latencyMs        Int? // response latency in milliseconds - レスポンス遅延（ミリ秒）
+
+  // Auto quality signals - 自動品質シグナル
+  relevanceScore         Float?   // 0–1: overlap between question and answer - 質問と回答の関連度
+  genericnessScore       Float?   // 0–1 (higher = more generic) - 汎用性スコア（高いほど汎用的）
+  hallucinationRiskScore Float?   // 0–1 (higher = more risk) - ハルシネーションリスクスコア
+  languageMismatch       Boolean? // locale vs content mismatch - 言語不一致フラグ
+  flags                  Json?    // e.g. ["LOW_RELEVANCE", "MAYBE_HALLUCINATION"] - 問題フラグ配列
+
+  // Aggregated feedback - 集約されたフィードバック
+  latestThumb         String? // "UP" | "DOWN" - 最新の親指評価
+  latestRatingScore   Int?    // 1–5 - 最新の評価スコア
+  latestPrimaryReason String? // "NOT_RELEVANT", "WRONG_INFO", etc. - 最新の主な理由
+
+  // Relations
+  feedbackEvents AiFeedbackEvent[]
+
+  @@index([createdAt])
+  @@index([surface])
+  @@index([experimentKey, variantKey])
+  @@index([latestThumb])
+}
+
+// AI Feedback Event - ユーザーフィードバックイベント
+// User feedback on AI responses (thumbs, ratings, reasons)
+model AiFeedbackEvent {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  // Relation to response
+  response   AiResponseLog @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  responseId String
+
+  sessionKey String? // link back to client session - クライアントセッションへのリンク
+
+  // Feedback data - フィードバックデータ
+  feedbackType  String  // "THUMB", "RATING", "TAG", "COMMENT" - フィードバック種別
+  thumb         String? // "UP" | "DOWN" - 親指評価
+  ratingScore   Int?    // 1–5 - 評価スコア
+  primaryReason String? // "NOT_RELEVANT", "HALLUCINATION", "BAD_LANGUAGE", "TOO_GENERIC", "TOO_SLOW", "OTHER" - 主な理由
+  comment       String? // short free text, optional - 自由記述コメント（オプション）
+
+  @@index([responseId])
+  @@index([createdAt])
+}
+
+// AI Experiment Config - A/Bテスト実験設定
+// Configuration for A/B experiments comparing AI variants
+model AiExperimentConfig {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  key         String @unique // e.g. "chat_entry_prompt_v1_vs_v2" - 実験の一意識別子
+  surface     String // "chat_entry", "quiz_result", etc. - 対象画面/機能
+  description String // human-readable explanation - 実験の説明
+
+  // Variant metadata - バリアントメタデータ
+  variantAKey   String // "A" - バリアントA識別子
+  variantBKey   String // "B" - バリアントB識別子
+  variantALabel String // human-label - バリアントAの人間可読ラベル
+  variantBLabel String // human-label - バリアントBの人間可読ラベル
+  trafficSplitA Float  // 0–1 - バリアントAへのトラフィック割り当て
+  trafficSplitB Float  // 0–1 (A + B ~= 1.0) - バリアントBへのトラフィック割り当て
+
+  isActive Boolean @default(true) // whether experiment is currently running - 実験が有効かどうか
+
+  @@index([key])
+  @@index([surface])
+}
